@@ -1,32 +1,49 @@
 const express = require('express');
 const router = express.Router();
-const path = require('path');
-const { db, isMock } = require('../config/firebase');
+const { db } = require('../config/firebase');
 const { verifyToken } = require('../middleware/auth');
+const {
+  getCachedValue,
+  sendCachedJson,
+  invalidate,
+  selectListWindow,
+} = require('../config/cache');
 
-// Route 1: Get all products (Public)
+const PRODUCTS_KEY = 'products:list';
+
+async function loadProducts() {
+  const snapshot = await db.collection('products').get();
+  const products = [];
+  snapshot.forEach(doc => {
+    products.push({ id: doc.id, ...doc.data() });
+  });
+  return products;
+}
+
+const readProducts = () => getCachedValue(PRODUCTS_KEY, loadProducts);
+
+// Route 1: Get all products (Public, cached + ETag). Optional ?limit=&offset=
 router.get('/', async (req, res) => {
   try {
-    const snapshot = await db.collection('products').get();
-    const products = [];
-    snapshot.forEach(doc => {
-      products.push({ id: doc.id, ...doc.data() });
+    await sendCachedJson(req, res, PRODUCTS_KEY, loadProducts, {
+      select: (items) => selectListWindow(items, req.query),
     });
-    res.status(200).json(products);
   } catch (error) {
     console.error('Error fetching products:', error);
     res.status(500).json({ message: 'Failed to fetch products.' });
   }
 });
 
-// Route 2: Get single product (Public)
+// Route 2: Get single product (Public) — served from the cached list
 router.get('/:id', async (req, res) => {
   try {
-    const doc = await db.collection('products').doc(req.params.id).get();
-    if (!doc.exists) {
+    const products = await readProducts();
+    const product = products.find(item => item.id === req.params.id);
+    if (!product) {
       return res.status(404).json({ message: 'Product not found.' });
     }
-    res.status(200).json({ id: doc.id, ...doc.data() });
+    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=600');
+    res.status(200).json(product);
   } catch (error) {
     console.error('Error fetching product:', error);
     res.status(500).json({ message: 'Failed to fetch product.' });
@@ -56,7 +73,8 @@ router.post('/', verifyToken, async (req, res) => {
     };
 
     const docRef = await db.collection('products').add(productData);
-    
+    invalidate(PRODUCTS_KEY);
+
     res.status(201).json({
       message: 'Product created successfully.',
       product: { id: docRef.id, ...productData }
@@ -96,6 +114,7 @@ router.put('/:id', verifyToken, async (req, res) => {
     if (imageUrl) updatedData.imageUrl = imageUrl;
 
     await docRef.update(updatedData);
+    invalidate(PRODUCTS_KEY);
 
     res.status(200).json({
       message: 'Product updated successfully.',
@@ -119,8 +138,8 @@ router.delete('/:id', verifyToken, async (req, res) => {
       return res.status(404).json({ message: 'Product not found.' });
     }
 
-    const productData = productDoc.data();
     await docRef.delete();
+    invalidate(PRODUCTS_KEY);
 
     res.status(200).json({ message: 'Product deleted successfully.' });
   } catch (error) {

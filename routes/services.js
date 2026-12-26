@@ -1,32 +1,49 @@
 const express = require('express');
 const router = express.Router();
-const path = require('path');
-const { db, isMock } = require('../config/firebase');
+const { db } = require('../config/firebase');
 const { verifyToken } = require('../middleware/auth');
+const {
+  getCachedValue,
+  sendCachedJson,
+  invalidate,
+  selectListWindow,
+} = require('../config/cache');
 
-// Route 1: Get all services (Public)
+const SERVICES_KEY = 'services:list';
+
+async function loadServices() {
+  const snapshot = await db.collection('services').get();
+  const services = [];
+  snapshot.forEach(doc => {
+    services.push({ id: doc.id, ...doc.data() });
+  });
+  return services;
+}
+
+const readServices = () => getCachedValue(SERVICES_KEY, loadServices);
+
+// Route 1: Get all services (Public, cached + ETag). Optional ?limit=&offset=
 router.get('/', async (req, res) => {
   try {
-    const snapshot = await db.collection('services').get();
-    const services = [];
-    snapshot.forEach(doc => {
-      services.push({ id: doc.id, ...doc.data() });
+    await sendCachedJson(req, res, SERVICES_KEY, loadServices, {
+      select: (items) => selectListWindow(items, req.query),
     });
-    res.status(200).json(services);
   } catch (error) {
     console.error('Error fetching services:', error);
     res.status(500).json({ message: 'Failed to fetch services.' });
   }
 });
 
-// Route 2: Get single service (Public)
+// Route 2: Get single service (Public) — served from the cached list
 router.get('/:id', async (req, res) => {
   try {
-    const doc = await db.collection('services').doc(req.params.id).get();
-    if (!doc.exists) {
+    const services = await readServices();
+    const service = services.find(item => item.id === req.params.id);
+    if (!service) {
       return res.status(404).json({ message: 'Service not found.' });
     }
-    res.status(200).json({ id: doc.id, ...doc.data() });
+    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=600');
+    res.status(200).json(service);
   } catch (error) {
     console.error('Error fetching service:', error);
     res.status(500).json({ message: 'Failed to fetch service.' });
@@ -54,7 +71,8 @@ router.post('/', verifyToken, async (req, res) => {
     };
 
     const docRef = await db.collection('services').add(serviceData);
-    
+    invalidate(SERVICES_KEY);
+
     res.status(201).json({
       message: 'Service created successfully.',
       service: { id: docRef.id, ...serviceData }
@@ -90,6 +108,7 @@ router.put('/:id', verifyToken, async (req, res) => {
     if (imageUrl) updatedData.imageUrl = imageUrl;
 
     await docRef.update(updatedData);
+    invalidate(SERVICES_KEY);
 
     res.status(200).json({
       message: 'Service updated successfully.',
@@ -113,10 +132,8 @@ router.delete('/:id', verifyToken, async (req, res) => {
       return res.status(404).json({ message: 'Service not found.' });
     }
 
-    const serviceData = serviceDoc.data();
-    
-    // Delete service record from database
     await docRef.delete();
+    invalidate(SERVICES_KEY);
 
     res.status(200).json({ message: 'Service deleted successfully.' });
   } catch (error) {

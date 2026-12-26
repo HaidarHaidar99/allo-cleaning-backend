@@ -2,6 +2,13 @@ const express = require('express');
 const router = express.Router();
 const { db } = require('../config/firebase');
 const { verifyToken } = require('../middleware/auth');
+const {
+  getCachedValue,
+  sendCachedJson,
+  invalidate,
+} = require('../config/cache');
+
+const SETTINGS_KEY = 'settings:global';
 
 const defaultSettings = {
   // Contact details & socials
@@ -47,19 +54,21 @@ const defaultSettings = {
   offers: [] // Array of { id: string, text: string, active: boolean }
 };
 
-// GET /api/settings - Public
+async function loadSettings() {
+  const doc = await db.collection('settings').doc('global').get();
+  if (!doc.exists) return defaultSettings;
+  // Return merged defaults and stored settings
+  return { ...defaultSettings, ...doc.data() };
+}
+
+// GET /api/settings - Public (cached + ETag)
 router.get('/', async (req, res) => {
   try {
-    const doc = await db.collection('settings').doc('global').get();
-    if (!doc.exists) {
-      return res.status(200).json(defaultSettings);
-    }
-    // Return merged defaults and stored settings
-    return res.status(200).json({ ...defaultSettings, ...doc.data() });
+    await sendCachedJson(req, res, SETTINGS_KEY, loadSettings);
   } catch (error) {
     console.error('Error fetching settings:', error);
     // Graceful fallback to default values on database errors
-    return res.status(200).json(defaultSettings);
+    res.status(200).json(defaultSettings);
   }
 });
 
@@ -69,12 +78,14 @@ router.put('/', verifyToken, async (req, res) => {
     const newSettings = req.body;
     // Overwrite/update settings document
     await db.collection('settings').doc('global').set(newSettings, { merge: true });
-    
-    // Retrieve merged updated settings to return to frontend
-    const updatedDoc = await db.collection('settings').doc('global').get();
-    return res.status(200).json({ 
-      message: 'Settings updated successfully.', 
-      settings: { ...defaultSettings, ...updatedDoc.data() } 
+    invalidate(SETTINGS_KEY);
+
+    // Re-read once through the cache so the response reflects the merged document
+    const settings = await getCachedValue(SETTINGS_KEY, loadSettings);
+
+    return res.status(200).json({
+      message: 'Settings updated successfully.',
+      settings
     });
   } catch (error) {
     console.error('Error updating settings:', error);

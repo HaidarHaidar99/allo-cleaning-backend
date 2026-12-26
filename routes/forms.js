@@ -37,10 +37,11 @@ router.get('/', verifyToken, async (req, res) => {
   try {
     let query = db.collection('forms').orderBy('createdAt', 'desc');
     
-    const limitVal = parseInt(req.query.limit, 10);
-    if (!isNaN(limitVal) && limitVal > 0) {
-      query = query.limit(limitVal);
-    }
+    // Always bound the read so a growing inbox never turns into an unbounded
+    // collection scan; callers can request fewer with ?limit=.
+    const requested = parseInt(req.query.limit, 10);
+    const limitVal = Number.isFinite(requested) && requested > 0 ? Math.min(requested, 500) : 100;
+    query = query.limit(limitVal);
     
     const snapshot = await query.get();
     const forms = [];

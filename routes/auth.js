@@ -41,7 +41,7 @@ router.post('/login', async (req, res) => {
   try {
     const cleanEmail = email.toLowerCase().trim();
     // 1. Find admin by email
-    const adminSnapshot = await db.collection('admins').where('email', '==', cleanEmail).get();
+    const adminSnapshot = await db.collection('admins').where('email', '==', cleanEmail).limit(1).get();
     
     if (adminSnapshot.empty) {
       return res.status(401).json({ message: 'Invalid email or password.' });

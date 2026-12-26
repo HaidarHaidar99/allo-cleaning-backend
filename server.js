@@ -1,7 +1,6 @@
 const express = require('express');
 const cors = require('cors');
-const path = require('path');
-const fs = require('fs');
+const compression = require('compression');
 require('dotenv').config();
 
 const { db } = require('./config/firebase');
@@ -11,12 +10,21 @@ const { verifyToken } = require('./middleware/auth');
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Enable CORS
+// Serve behind a reverse proxy (Render/Railway/Nginx) so conditional
+// requests and client IPs resolve correctly.
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+
+// Enable CORS. Expose ETag so browsers on another origin can revalidate.
 app.use(cors({
   origin: '*', // For local development simplicity. In production, specify frontend domain
   methods: ['GET', 'POST', 'PUT', 'DELETE'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  exposedHeaders: ['ETag', 'Cache-Control']
 }));
+
+// Compress responses (catalog payloads contain large Base64 images)
+app.use(compression({ threshold: 1024 }));
 
 // Body parser middleware configured for large Base64 image payloads
 app.use(express.json({ limit: '10mb' }));
@@ -51,6 +59,7 @@ app.use('/api/settings', settingsRouter);
 // Admin Dashboard stats endpoint
 app.get('/api/stats', verifyToken, async (req, res) => {
   try {
+    res.set('Cache-Control', 'private, no-store');
     const [servicesCountRes, formsCountRes, adminsCountRes, productsCountRes] = await Promise.all([
       db.collection('services').count().get(),
       db.collection('forms').count().get(),
