@@ -21,7 +21,6 @@ const defaultSettings = {
   
   // Home Page hero
   heroImageBase64: '',
-  heroTag: 'Sparkling Clean, Guaranteed',
   heroTitle: 'Professional Cleaning Services for Home & Office',
   heroDescription: 'Experience the joy of a spotless environment. We deliver top-tier, reliable, and eco-friendly cleaning services tailored to your exact needs.',
   
