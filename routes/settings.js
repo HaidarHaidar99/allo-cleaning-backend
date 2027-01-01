@@ -19,6 +19,9 @@ const defaultSettings = {
   instagram: 'https://instagram.com/allocleaning',
   facebook: 'https://facebook.com/allocleaning',
   
+  // Branding: custom logo (Base64 image or URL). Empty = built-in bubbles logo.
+  logoBase64: '',
+
   // Home Page hero
   heroImageBase64: '',
   heroTitle: 'Professional Cleaning Services for Home & Office',
