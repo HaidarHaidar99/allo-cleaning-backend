@@ -78,6 +78,16 @@ router.get('/', async (req, res) => {
 router.put('/', verifyToken, async (req, res) => {
   try {
     const newSettings = req.body;
+
+    // Firestore documents are capped at 1 MiB. Fail with a clear message
+    // instead of a generic error when uploaded Base64 images make it too big.
+    const payloadSize = Buffer.byteLength(JSON.stringify(newSettings || {}), 'utf8');
+    if (payloadSize > 950 * 1024) {
+      return res.status(413).json({
+        message: 'Settings are too large to save (the database limit is 1 MB per document). Use image URLs for the hero images or logo instead of large Base64 uploads.'
+      });
+    }
+
     // Overwrite/update settings document
     await db.collection('settings').doc('global').set(newSettings, { merge: true });
     invalidate(SETTINGS_KEY);

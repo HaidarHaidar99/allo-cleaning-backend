@@ -42,7 +42,7 @@ router.get('/:id', async (req, res) => {
     if (!service) {
       return res.status(404).json({ message: 'Service not found.' });
     }
-    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=600');
+    res.set('Cache-Control', 'public, no-cache');
     res.status(200).json(service);
   } catch (error) {
     console.error('Error fetching service:', error);

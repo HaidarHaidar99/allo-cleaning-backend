@@ -42,7 +42,7 @@ router.get('/:id', async (req, res) => {
     if (!product) {
       return res.status(404).json({ message: 'Product not found.' });
     }
-    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=600');
+    res.set('Cache-Control', 'public, no-cache');
     res.status(200).json(product);
   } catch (error) {
     console.error('Error fetching product:', error);

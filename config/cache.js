@@ -14,7 +14,12 @@ const crypto = require('crypto');
 
 const DEFAULT_TTL_MS = 5 * 60 * 1000;
 const ERROR_COOLDOWN_MS = 30 * 1000;
-const DEFAULT_PUBLIC_CACHE_CONTROL = 'public, max-age=60, s-maxage=300, stale-while-revalidate=600';
+// `no-cache` does not mean "do not store": the browser keeps the response but
+// must revalidate it with the ETag before using it. Unchanged data costs one
+// tiny 304 (answered from this in-memory cache, no Firestore read), while any
+// change made in the admin panel is visible on the very next request instead
+// of waiting for a max-age window to expire.
+const DEFAULT_PUBLIC_CACHE_CONTROL = 'public, no-cache';
 
 const entries = new Map();
 
